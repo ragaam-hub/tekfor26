@@ -1183,6 +1183,7 @@
 
                     <div class="bg-white dark:bg-slate-900 border border-amber-500/30 rounded-lg p-5 md:p-8">
                         <h3 class="text-base md:text-lg font-semibold text-slate-900 dark:text-white mb-2 flex items-center gap-2"><i class="fa-solid fa-file-circle-check text-amber-500"></i> Verifikasi Bukti Pembayaran <span id="bukti-pending-count" class="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-500 font-semibold">0</span></h3>
+                        <p id="bukti-role-note" class="hidden text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 rounded-md px-3 py-2 mb-2">Kamu bisa melihat antrean ini, tapi hanya Bendahara yang bisa menyetujui atau menolak.</p>
                         <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Setujui untuk otomatis mencatat iuran <span data-cfg="iuranText">Rp 5.000</span> ke kas dan mencentang minggu terkait.</p>
                         <div id="admin-bukti-list" class="space-y-3 max-h-[320px] overflow-y-auto">
                             <p class="text-xs text-slate-400 text-center py-6">Belum ada bukti pembayaran yang menunggu.</p>
@@ -1213,7 +1214,7 @@
                     </div>
 
                     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 md:p-8">
+                        <div data-kas-only class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 md:p-8">
                             <h3 class="text-base md:text-lg font-semibold text-slate-900 dark:text-white mb-5">Catat Transaksi Baru</h3>
                             <form onsubmit="handleAddTransaction(event)" class="space-y-4">
                                 <div>
@@ -1513,7 +1514,7 @@
                             </div>
                         </form>
                     </div>
-                    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 md:p-6 max-w-3xl">
+                    <div data-kas-only class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 md:p-6 max-w-3xl">
                         <h3 class="text-base font-semibold text-slate-900 dark:text-white">Rekening & cara pembayaran kas</h3>
                         <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5 mb-4">Hanya terlihat oleh anggota yang sudah masuk. Muncul di halaman Bayar Kas.</p>
                         <form onsubmit="handleSavePembayaran(event)" class="space-y-4">
@@ -1816,6 +1817,14 @@
         }
 
         let currentUserData = null;
+        // Hak akses (sama dengan aturan database):
+        //   Author    -> ubah role & jabatan, hapus akun, plus semua hak Bendahara
+        //   Bendahara -> satu-satunya yang mengubah data kas
+        //   admin     -> pengurus lain (jadwal, agenda, materi, pengumuman, polling, pengaturan)
+        const isAuthor = () => !!(currentUserData && currentUserData.jabatan === 'Author');
+        const isBendahara = () => !!(currentUserData && ['Bendahara', 'Author'].includes(currentUserData.jabatan));
+        function tolakKas() { alert('Hanya Bendahara (atau Author) yang bisa mengubah data kas.'); }
+        function tolakAuthor() { alert('Hanya Author yang bisa mengubah role, jabatan, dan menghapus akun.'); }
         let allTransactionsCache = [];
         let allUsersCache = [];
         let myChart = null;
@@ -1935,6 +1944,7 @@
                     const userDoc = await db.collection('users').doc(user.uid).get();
                     if (userDoc.exists) {
                         currentUserData = { uid: user.uid, ...userDoc.data() };
+                        if (['Author', 'Bendahara'].includes(currentUserData.jabatan)) currentUserData.role = 'admin';
                     } else {
                         currentUserData = { uid: user.uid, name: user.email, role: 'member', nim: '-', whatsapp: '-', statusBayar: 'menunggak', bulan: {} };
                     }
@@ -2229,10 +2239,7 @@
 
         async function adminDeleteUser(targetUid) {
             const targetName = (allUsersCache.find(x => x.id === targetUid) || {}).name || 'akun ini';
-            if (!currentUserData || currentUserData.role !== 'admin') {
-                alert("Akses ditolak! Hanya Pengurus (Admin) yang berhak menghapus akun mahasiswa.");
-                return;
-            }
+            if (!isAuthor()) return tolakAuthor();
             if (targetUid === currentUserData.uid) {
                 alert("Anda tidak dapat menghapus akun Anda sendiri.");
                 return;
@@ -2283,7 +2290,26 @@
             return groups;
         }
 
+        function applyRoleUI() {
+            const boleh = isBendahara();
+            document.querySelectorAll('[data-kas-only]').forEach(card => {
+                card.querySelectorAll('form').forEach(f => f.classList.toggle('hidden', !boleh));
+                let note = card.querySelector('[data-kas-note]');
+                if (!boleh && !note) {
+                    note = document.createElement('p');
+                    note.setAttribute('data-kas-note', '');
+                    note.className = 'text-sm text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/60 rounded-md px-3 py-2.5';
+                    note.textContent = 'Hanya Bendahara yang bisa mengubah bagian ini.';
+                    card.appendChild(note);
+                }
+                if (note) note.classList.toggle('hidden', boleh);
+            });
+            const ket = document.getElementById('bukti-role-note');
+            if (ket) ket.classList.toggle('hidden', boleh);
+        }
+
         function setupDashboardUI() {
+            applyRoleUI();
             if (!currentUserData) return;
             const isAdmin = currentUserData.role === 'admin';
             const userNameEl = document.getElementById('current-user-name');
@@ -2491,7 +2517,7 @@
                                 <span class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">${dateStr} • <strong class="${tx.type === 'masuk' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500 dark:text-red-400'}">${formattedAmount}</strong></span>
                             </td>
                             <td class="py-3 px-2 text-right">
-                                <button type="button" onclick="deleteTransaction('${tx.id}')" class="bg-red-500/10 hover:bg-red-500/20 text-red-500 dark:text-red-400 p-2 rounded-md text-xs transition"><i class="fa-solid fa-trash-can"></i></button>
+                                ${isBendahara() ? '' : '<!--'}<button type="button" onclick="deleteTransaction('${tx.id}')" class="bg-red-500/10 hover:bg-red-500/20 text-red-500 dark:text-red-400 p-2 rounded-md text-xs transition"><i class="fa-solid fa-trash-can"></i></button>${isBendahara() ? '' : '-->'}
                             </td>
                         </tr>
                     `;
@@ -2543,9 +2569,9 @@
                             <td class="py-3.5 px-4 font-medium text-slate-900 dark:text-white">${escapeHtml(u.name)} ${isCurrent ? '<span class="text-[11px] bg-purple-500/20 text-purple-400 px-2 py-0.5 rounded-full ml-1">You</span>' : ''}</td>
                             <td class="py-3.5 px-4 text-slate-500 dark:text-slate-400 text-xs">${escapeHtml(u.nim) || '-'}</td>
                             <td class="py-3.5 px-4 text-slate-500 dark:text-slate-400 text-xs">${escapeHtml(u.whatsapp) || '-'}</td>
-                            <td class="py-3.5 px-4"><span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${u.role === 'admin' ? 'bg-purple-500/20 text-purple-400' : 'bg-blue-500/20 text-blue-400'}">${u.role}</span></td>
+                            <td class="py-3.5 px-4"><span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${u.role === 'admin' || ['Author', 'Bendahara'].includes(u.jabatan) ? 'bg-purple-500/20 text-purple-400' : 'bg-blue-500/20 text-blue-400'}">${escapeHtml(['Author', 'Bendahara'].includes(u.jabatan) ? u.jabatan : u.role)}</span></td>
                             <td class="py-3.5 px-4 text-right">
-                                ${!isCurrent ? `<button type="button" onclick="adminDeleteUser('${u.id}')" class="bg-red-500/10 hover:bg-red-500/20 text-red-500 px-3 py-1.5 rounded-md text-xs font-medium transition"><i class="fa-solid fa-user-xmark"></i> Hapus</button>` : `<span class="text-xs text-slate-400 italic">Utama</span>`}
+                                ${!isCurrent && isAuthor() ? `<button type="button" onclick="adminDeleteUser('${u.id}')" class="bg-red-500/10 hover:bg-red-500/20 text-red-500 px-3 py-1.5 rounded-md text-xs font-medium transition"><i class="fa-solid fa-user-xmark"></i> Hapus</button>` : `<span class="text-xs text-slate-400 italic">Utama</span>`}
                             </td>
                         </tr>
                     `;
@@ -2607,10 +2633,10 @@
                             ${escapeHtml(u.name)} ${badgeHtml}
                             ${isCurrent ? '<span class="text-[11px] bg-purple-500/20 text-purple-400 border border-purple-500/30 px-2 py-0.5 rounded-full ml-1 font-semibold">You</span>' : ''}
                         </td>
-                        <td class="py-3.5 px-4 text-center">${renderWeekCheckbox(u.id, selectedMonth, 1, currentMonthWeeks[1], isAdmin)}</td>
-                        <td class="py-3.5 px-4 text-center">${renderWeekCheckbox(u.id, selectedMonth, 2, currentMonthWeeks[2], isAdmin)}</td>
-                        <td class="py-3.5 px-4 text-center">${renderWeekCheckbox(u.id, selectedMonth, 3, currentMonthWeeks[3], isAdmin)}</td>
-                        <td class="py-3.5 px-4 text-center">${renderWeekCheckbox(u.id, selectedMonth, 4, currentMonthWeeks[4], isAdmin)}</td>
+                        <td class="py-3.5 px-4 text-center">${renderWeekCheckbox(u.id, selectedMonth, 1, currentMonthWeeks[1], isBendahara())}</td>
+                        <td class="py-3.5 px-4 text-center">${renderWeekCheckbox(u.id, selectedMonth, 2, currentMonthWeeks[2], isBendahara())}</td>
+                        <td class="py-3.5 px-4 text-center">${renderWeekCheckbox(u.id, selectedMonth, 3, currentMonthWeeks[3], isBendahara())}</td>
+                        <td class="py-3.5 px-4 text-center">${renderWeekCheckbox(u.id, selectedMonth, 4, currentMonthWeeks[4], isBendahara())}</td>
                         ${actionColumnHtml}
                     </tr>
                 `;
@@ -2680,7 +2706,7 @@
         }
 
         async function toggleWeekPayment(userId, monthKey, weekNum, currentVal) {
-            if (!currentUserData || currentUserData.role !== 'admin') return;
+            if (!isBendahara()) return tolakKas();
             try {
                 const userRef = db.collection('users').doc(userId);
                 const userDoc = await userRef.get();
@@ -2878,8 +2904,9 @@
                     <p class="mt-1 text-slate-700 dark:text-slate-300 break-words">${escapeHtml(l.pesan)}</p>
                     ${l.balasan ? `<p class="mt-2 pl-2 border-l-2 border-emerald-400 text-slate-600 dark:text-slate-400 break-words">Balasan ${escapeHtml(l.ditanganiOleh || '')}: ${escapeHtml(l.balasan)}</p>` : ''}
                     <div class="mt-2.5 flex flex-wrap gap-2">
-                        ${l.status === 'baru' ? `<button type="button" onclick="prosesLaporan('${l.id}')" class="border border-sky-200 dark:border-sky-500/30 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/10 font-medium px-3 py-1.5 rounded-md">Tandai diproses</button>` : ''}
-                        ${l.status !== 'selesai' ? `<button type="button" onclick="selesaikanLaporan('${l.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-3 py-1.5 rounded-md"><i class="fa-solid fa-check"></i> Balas &amp; selesai</button>` : `<button type="button" onclick="selesaikanLaporan('${l.id}')" class="text-slate-500 hover:underline px-1 py-1.5">Ubah balasan</button>`}
+                        ${!isBendahara() ? '<span class="text-[11px] text-slate-400 py-1.5">Hanya Bendahara yang bisa menanggapi.</span>' : ''}
+                        ${isBendahara() && l.status === 'baru' ? `<button type="button" onclick="prosesLaporan('${l.id}')" class="border border-sky-200 dark:border-sky-500/30 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/10 font-medium px-3 py-1.5 rounded-md">Tandai diproses</button>` : ''}
+                        ${!isBendahara() ? '' : l.status !== 'selesai' ? `<button type="button" onclick="selesaikanLaporan('${l.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-3 py-1.5 rounded-md"><i class="fa-solid fa-check"></i> Balas &amp; selesai</button>` : `<button type="button" onclick="selesaikanLaporan('${l.id}')" class="text-slate-500 hover:underline px-1 py-1.5">Ubah balasan</button>`}
                         ${wa ? `<a href="${wa}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline px-1 py-1.5"><i class="fa-brands fa-whatsapp"></i> Chat</a>` : ''}
                         ${l.status === 'baru' ? `<button type="button" onclick="switchTab('status')" class="text-slate-500 hover:underline px-1 py-1.5">Cek timeline iuran</button>` : ''}
                     </div></div>`;
@@ -2887,13 +2914,13 @@
         }
 
         async function prosesLaporan(id) {
-            if (!currentUserData || currentUserData.role !== 'admin') return;
+            if (!isBendahara()) return tolakKas();
             try { await db.collection('laporan_kas').doc(id).update({ status: 'diproses', ditanganiOleh: currentUserData.name, ditanganiAt: new Date() }); }
             catch (err) { alert('Gagal: ' + err.message); }
         }
 
         async function selesaikanLaporan(id) {
-            if (!currentUserData || currentUserData.role !== 'admin') return;
+            if (!isBendahara()) return tolakKas();
             const l = adminLaporanCache.find(x => x.id === id);
             const balasan = prompt('Balasan untuk pelapor (akan dia lihat):', (l && l.balasan) || 'Sudah dicek dan diperbaiki. Terima kasih laporannya.');
             if (balasan === null) return;
@@ -2904,7 +2931,7 @@
         }
 
         async function approveBukti(id) {
-            if (!currentUserData || currentUserData.role !== 'admin') return;
+            if (!isBendahara()) return tolakKas();
             try {
                 // atomik di database: tandai minggu lunas + catat transaksi + ubah status
                 await api.approveBukti(id);
@@ -2915,7 +2942,7 @@
         }
 
         async function rejectBukti(id) {
-            if (!currentUserData || currentUserData.role !== 'admin') return;
+            if (!isBendahara()) return tolakKas();
             const alasan = prompt('Alasan penolakan (akan dilihat mahasiswa):', 'Nominal atau bukti tidak sesuai');
             if (alasan === null) return;
             try {
@@ -3292,7 +3319,7 @@
 
             if (nameEl) nameEl.innerText = currentUserData ? currentUserData.name : '-';
             if (nimEl) nimEl.innerText = currentUserData ? currentUserData.nim : '-';
-            if (statusEl) statusEl.innerText = currentUserData && currentUserData.role === 'admin' ? 'Pengurus (Admin)' : 'Mahasiswa Aktif';
+            if (statusEl) statusEl.innerText = isAuthor() ? 'Author' : (currentUserData && currentUserData.jabatan === 'Bendahara') ? 'Bendahara' : currentUserData && currentUserData.role === 'admin' ? 'Pengurus (Admin)' : 'Mahasiswa Aktif';
             if (modal) modal.classList.remove('hidden');
         }
 
@@ -3415,6 +3442,7 @@
 
         async function handleAddTransaction(e) {
             e.preventDefault();
+            if (!isBendahara()) return tolakKas();
             const typeEl = document.getElementById('tx-type');
             const descEl = document.getElementById('tx-desc');
             const amountEl = document.getElementById('tx-amount');
@@ -3439,6 +3467,7 @@
         }
 
         async function deleteTransaction(id) {
+            if (!isBendahara()) return tolakKas();
             const desc = (allTransactionsCache.find(t => t.id === id) || {}).desc || 'transaksi ini';
             if (confirm(`Yakin ingin menghapus catatan "${desc}" dari database?`)) {
                 try {
@@ -3742,8 +3771,8 @@
                     <div class="min-w-0 flex-1">
                         <p class="text-sm font-semibold text-slate-900 dark:text-white truncate">${escapeHtml(u.name)} ${isMe ? '<span class="text-[11px] bg-purple-500/20 text-purple-400 px-1.5 py-0.5 rounded-full ml-0.5">You</span>' : ''}</p>
                         <p class="text-[11px] text-slate-500 dark:text-slate-400">${escapeHtml(u.nim || '-')}${isAdmin ? (waVerified(u) ? ' · <span class="text-emerald-600 dark:text-emerald-400">WA terverifikasi</span>' : ' · <span class="text-amber-600 dark:text-amber-400">WA belum diverifikasi</span>') : ''}</p>
-                        ${isAdmin
-                            ? `<select onchange="setJabatan('${u.id}', this.value)" class="mt-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300">${JABATAN.map(j => `<option ${j === jab ? 'selected' : ''}>${j}</option>`).join('')}</select>`
+                        ${isAuthor()
+                            ? `<div class="mt-1.5 flex flex-wrap gap-1.5"><select onchange="setRole('${u.id}', this.value)" title="Role" class="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300"><option value="member" ${u.role !== 'admin' ? 'selected' : ''}>Anggota biasa</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Pengurus (admin)</option></select><select onchange="setJabatan('${u.id}', this.value)" class="mt-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300">${JABATAN.map(j => `<option ${j === jab ? 'selected' : ''}>${j}</option>`).join('')}</select></div>`
                             : `<span class="mt-1 inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full ${pengurus ? 'bg-purple-500/15 text-purple-500' : 'bg-slate-500/10 text-slate-500'}">${escapeHtml(jab)}</span>`}
                     </div>
                     ${wa && !isMe ? `<a href="https://wa.me/${wa}" target="_blank" rel="noopener" title="Chat WhatsApp" class="w-9 h-9 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 flex items-center justify-center flex-shrink-0"><i class="fa-brands fa-whatsapp"></i></a>` : ''}
@@ -3752,10 +3781,18 @@
         }
 
         async function setJabatan(uid, jabatan) {
-            if (!currentUserData || currentUserData.role !== 'admin') return;
+            if (!isAuthor()) return tolakAuthor();
             if (!JABATAN.includes(jabatan)) return;
-            try { await db.collection('users').doc(uid).update({ jabatan }); }
-            catch (err) { alert('Gagal mengubah jabatan: ' + err.message); }
+            if (uid === currentUserData.uid && jabatan !== 'Author' && !confirm('Kamu akan melepas jabatan Author dari akunmu sendiri. Lanjutkan?')) { renderAnggota(); return; }
+            try { await db.collection('users').doc(uid).update({ jabatan }); showToast('Jabatan diperbarui.'); }
+            catch (err) { alert('Gagal mengubah jabatan: ' + err.message); renderAnggota(); }
+        }
+
+        async function setRole(uid, role) {
+            if (!isAuthor()) return tolakAuthor();
+            if (!['member', 'admin'].includes(role)) return;
+            try { await db.collection('users').doc(uid).update({ role }); showToast(role === 'admin' ? 'Dijadikan pengurus (admin).' : 'Dijadikan anggota biasa.'); }
+            catch (err) { alert('Gagal mengubah role: ' + err.message); }
         }
 
         // =====================================================================
@@ -4210,7 +4247,7 @@
                         ${b.catatan ? `<p class="text-xs text-slate-500 mt-0.5">"${escapeHtml(b.catatan)}"</p>` : ''}
                         <p class="text-[11px] text-slate-400 mt-0.5">${t}</p>
                     </div>
-                    <div class="flex gap-2 flex-shrink-0">
+                    <div class="flex gap-2 flex-shrink-0 ${isBendahara() ? '' : 'hidden'}">
                         <button type="button" onclick="approveBukti('${b.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium px-3 py-2 rounded-md"><i class="fa-solid fa-check"></i> Setujui</button>
                         <button type="button" onclick="rejectBukti('${b.id}')" class="border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 text-xs font-medium px-3 py-2 rounded-md"><i class="fa-solid fa-xmark"></i> Tolak</button>
                     </div></div>`;
@@ -4300,7 +4337,7 @@
 
         async function handleSavePembayaran(e) {
             e.preventDefault();
-            if (!currentUserData || currentUserData.role !== 'admin') return;
+            if (!isBendahara()) return tolakKas();
             const metode = [...document.querySelectorAll('#pay-methods-editor .pay-method-row')].map(row => {
                 const o = {};
                 row.querySelectorAll('[data-k]').forEach(el => { o[el.dataset.k] = el.value.trim().slice(0, 60); });
