@@ -93,6 +93,13 @@
     // =====================================================================
     (function () {
         const configured = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(SUPABASE_URL) && !/^ISI/.test(SUPABASE_ANON_KEY) && !/ISI-PROJECT/.test(SUPABASE_URL);
+        // info dari link email (ganti password / konfirmasi), dibaca sebelum Supabase membersihkan URL
+        const linkInfo = (() => {
+            const p = new URLSearchParams((location.hash || '').replace(/^#/, '') + '&' + (location.search || '').replace(/^\?/, ''));
+            return { type: p.get('type') || '', error: p.get('error_description') || p.get('error') || '', errorCode: p.get('error_code') || '' };
+        })();
+        window.AUTH_LINK = { recovery: linkInfo.type === 'recovery', error: linkInfo.error, errorCode: linkInfo.errorCode };
+        if (linkInfo.error) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
         const sb = configured && window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
             auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
         }) : null;
@@ -159,6 +166,8 @@
             if (/Email not confirmed/i.test(m)) return new Error('Email belum dikonfirmasi. Cek kotak masuk email kamu.');
             if (/already registered|already been registered/i.test(m)) return new Error('Email sudah terdaftar. Silakan masuk.');
             if (/at least 6/i.test(m)) return new Error('Password minimal 6 karakter.');
+            if (/different from the old|same as the old/i.test(m)) return new Error('Password baru harus beda dengan password lama.');
+            if (/session.*missing|not authenticated|Auth session/i.test(m)) return new Error('Link sudah tidak berlaku. Minta link ganti password yang baru.');
             if (/rate limit|too many/i.test(m)) return new Error('Terlalu banyak percobaan. Coba lagi beberapa menit lagi.');
             if (/invalid.*email|unable to validate email/i.test(m)) return new Error('Format email tidak valid.');
             return new Error(m);
@@ -319,8 +328,8 @@
                 setTimeout(() => {
                     emit(session);
                     if (event === 'PASSWORD_RECOVERY') {
-                        const p = prompt('Masukkan password baru (minimal 6 karakter):');
-                        if (p && p.length >= 6) sb.auth.updateUser({ password: p }).then(({ error }) => alert(error ? 'Gagal mengganti password: ' + error.message : 'Password berhasil diganti.'));
+                        window.AUTH_LINK.recovery = true;
+                        window.dispatchEvent(new Event('auth-recovery'));
                     }
                 }, 0);
             });
@@ -354,6 +363,11 @@
             async resetPassword(email) {
                 need();
                 const { error } = await sb.auth.resetPasswordForEmail(String(email).trim(), { redirectTo: location.href.split('#')[0] });
+                if (error) throw authErr(error);
+            },
+            async updatePassword(password) {
+                need();
+                const { error } = await sb.auth.updateUser({ password });
                 if (error) throw authErr(error);
             },
             async signOut() { if (sb) await sb.auth.signOut(); }
@@ -2110,6 +2124,57 @@
                 alert('Link ganti password dikirim ke ' + email + '. Buka link itu, lalu masukkan password baru.');
             } catch (err) { alert('Gagal: ' + err.message); }
         }
+
+        // ---------- ganti password dari link email ----------
+        function linkErrorMessage(info) {
+            if (/expired|otp_expired/i.test(info.errorCode + ' ' + info.error)) return 'Link sudah kedaluwarsa atau sudah pernah dibuka. Klik "Lupa password?" untuk minta link baru, lalu buka link terbaru di email (berlaku 1 jam, sekali pakai).';
+            return 'Link dari email tidak bisa dipakai: ' + info.error + '. Minta link baru lewat "Lupa password?".';
+        }
+        function openRecoveryModal() {
+            if (document.getElementById('recovery-modal')) return;
+            const m = document.createElement('div');
+            m.id = 'recovery-modal';
+            m.className = 'fixed inset-0 bg-slate-950/60 flex items-center justify-center p-4';
+            m.style.cssText = 'z-index:95;background:rgba(2,6,23,.6)';
+            m.innerHTML = `
+                <form class="w-full max-w-sm bg-white dark:bg-slate-900 rounded-lg shadow-xl p-5 space-y-3 border border-slate-200 dark:border-slate-700">
+                    <h3 class="text-base font-semibold text-slate-900 dark:text-white">Buat password baru</h3>
+                    <p class="text-xs text-slate-500 dark:text-slate-400">Minimal 6 karakter. Setelah disimpan, kamu langsung masuk.</p>
+                    <input id="rec-pass1" type="password" minlength="6" required autocomplete="new-password" placeholder="Password baru" class="w-full px-3 py-2.5 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-white">
+                    <input id="rec-pass2" type="password" minlength="6" required autocomplete="new-password" placeholder="Ulangi password baru" class="w-full px-3 py-2.5 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-white">
+                    <p id="rec-msg" class="text-xs text-red-600 hidden"></p>
+                    <button type="submit" class="w-full py-2.5 rounded-md bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium disabled:opacity-60">Simpan password</button>
+                </form>`;
+            document.body.appendChild(m);
+            const msg = m.querySelector('#rec-msg');
+            m.querySelector('form').addEventListener('submit', async ev => {
+                ev.preventDefault();
+                const p1 = m.querySelector('#rec-pass1').value, p2 = m.querySelector('#rec-pass2').value;
+                const show = t => { msg.textContent = t; msg.classList.remove('hidden'); };
+                if (p1.length < 6) return show('Password minimal 6 karakter.');
+                if (p1 !== p2) return show('Kedua password tidak sama.');
+                const btn = m.querySelector('button[type=submit]');
+                btn.disabled = true; btn.textContent = 'Menyimpan...';
+                try {
+                    await auth.updatePassword(p1);
+                    m.remove();
+                    window.AUTH_LINK.recovery = false;
+                    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+                    showToast('Password berhasil diganti.');
+                } catch (err) {
+                    show(err.message);
+                    btn.disabled = false; btn.textContent = 'Simpan password';
+                }
+            });
+            setTimeout(() => m.querySelector('#rec-pass1').focus(), 50);
+        }
+        function checkAuthLink() {
+            const info = window.AUTH_LINK || {};
+            if (info.error) { info.shown = info.shown || (setTimeout(() => alert(linkErrorMessage(info)), 400), true); return; }
+            if (info.recovery) openRecoveryModal();
+        }
+        window.addEventListener('auth-recovery', openRecoveryModal);
+        window.addEventListener('load', () => setTimeout(checkAuthLink, 300));
 
         function handleLogout() {
             try {
