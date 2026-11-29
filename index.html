@@ -383,6 +383,19 @@
         }
         const urlCache = new Map();
         const api = {
+            // AI Asisten Kelas lewat Edge Function "ai-kelas" (API key Gemini aman di server)
+            async askAi(prompt, system) {
+                need();
+                const { data, error } = await sb.functions.invoke('ai-kelas', { body: { prompt, system } });
+                if (error) {
+                    let msg = error.message || 'AI tidak bisa dihubungi';
+                    try { const b = await error.context.json(); if (b && b.error) msg = b.error; } catch (e) {}
+                    if (/not found|404/i.test(msg)) msg = 'Edge Function ai-kelas belum dipasang';
+                    throw new Error(msg);
+                }
+                if (!data || !data.text) throw new Error((data && data.error) || 'Jawaban AI kosong');
+                return String(data.text);
+            },
             approveBukti: id => rpc('approve_bukti', { p_id: id }, ['bukti_bayar', 'users', 'transactions']),
             votePoll: (poll, idx) => rpc('vote_poll', { p_poll: poll, p_index: idx }, ['polls']),
             toggleLike: id => rpc('toggle_like', { p_id: id }, ['galeri']),
@@ -1144,7 +1157,7 @@
                 <!-- 7. CHATBOT AI ASISTEN KELAS -->
                 <div id="tab-content-chatbot" class="space-y-6 hidden animate-fade">
                     <div class="">
-                        <h1 class="text-xl md:text-2xl font-semibold text-slate-900 dark:text-white tracking-tight flex items-center gap-2"><i class="fa-solid fa-robot text-indigo-500"></i> AI Asisten Pintar Kelas <span data-cfg="prodiSingkat">TI</span> <span data-cfg="angkatan">2026</span></h1>
+                        <h1 class="text-xl md:text-2xl font-semibold text-slate-900 dark:text-white tracking-tight flex items-center gap-2"><i class="fa-solid fa-robot text-indigo-500"></i> <span data-cfg="aiNama">Asisten TI 2026</span></h1>
                         <p class="text-slate-600 dark:text-slate-300 text-xs md:text-sm mt-1">Tanya seputar kas kelas, jadwal, mata kuliah, materi, atau informasi seputar kelas.</p>
                     </div>
 
@@ -1153,7 +1166,7 @@
                             <div class="flex items-start gap-2.5">
                                 <div class="w-8 h-8 rounded-md bg-purple-600 text-white flex items-center justify-center font-semibold text-xs flex-shrink-0"><i class="fa-solid fa-robot"></i></div>
                                 <div class="bg-slate-100 dark:bg-slate-800/80 p-3.5 rounded-lg text-xs text-slate-800 dark:text-slate-200 max-w-md">
-                                    Halo! Saya AI Asisten kelas <span data-cfg="kelas">Teknik Informatika 2026</span> <span data-cfg="kampus">STMIK Tazkia</span>. Tanya apa saja: jadwal, tugas, kas, atau minta dijelaskan materi kuliah.
+                                    Halo! Aku <b data-cfg="aiNama">Asisten TI 2026</b>, asisten kelas <span data-cfg="kelas">Teknik Informatika 2026</span> <span data-cfg="kampus">STMIK Tazkia</span>. Tanya apa saja: jadwal, tugas, kas, atau minta dijelaskan materi kuliah.
                                 </div>
                             </div>
                         </div>
@@ -1503,6 +1516,7 @@
                             <div><label class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">Iuran Kas per Minggu (Rp)</label><input type="number" id="set-iuran" required min="0" step="500" class="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md px-4 py-3 text-slate-900 dark:text-white text-sm focus:outline-none focus:border-purple-500"></div>
                             <div class="md:col-span-2"><label class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">Tagline Layar Loading</label><input type="text" id="set-tagline" maxlength="60" class="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md px-4 py-3 text-slate-900 dark:text-white text-sm focus:outline-none focus:border-purple-500"></div>
                             <div class="md:col-span-2"><label class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">URL Logo (opsional, https://)</label><input type="url" id="set-logoUrl" class="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md px-4 py-3 text-slate-900 dark:text-white text-sm focus:outline-none focus:border-purple-500" placeholder="Kosongkan untuk memakai logo bawaan"></div>
+                            <div class="md:col-span-2"><label class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">Nama AI asisten kelas</label><input type="text" id="set-aiNama" maxlength="40" placeholder="Asisten TI 2026" class="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md px-4 py-3 text-slate-900 dark:text-white text-sm focus:outline-none focus:border-purple-500"><p class="text-[11px] text-slate-500 mt-1">Nama ini dipakai AI saat memperkenalkan diri.</p></div>
                             <div class="md:col-span-2 pt-2 border-t border-slate-100 dark:border-slate-800"><p class="text-xs font-medium text-slate-700 dark:text-slate-300 mt-2">Author web (tampil di bagian Bantuan, bawah halaman)</p><p class="text-[11px] text-slate-500 mt-0.5">Kosongkan nama &amp; WA untuk memakai anggota berjabatan Author.</p></div>
                             <div><label class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">Author 1, nama</label><input type="text" id="set-author1Nama" maxlength="60" class="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md px-4 py-3 text-slate-900 dark:text-white text-sm focus:outline-none focus:border-purple-500"></div>
                             <div><label class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">Author 1, nomor WA</label><input type="tel" id="set-author1Wa" maxlength="20" placeholder="628..." class="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md px-4 py-3 text-slate-900 dark:text-white text-sm focus:outline-none focus:border-purple-500"></div>
@@ -3121,13 +3135,12 @@
 
         // =================================================================
         //  AI ASISTEN KELAS
-        //  Pertanyaan dikirim ke API di bawah (GET ?text=...). Kalau API
-        //  tidak bisa dihubungi, asisten memakai jawaban bawaan dari data kelas.
+        //  Pertanyaan dikirim ke Gemini lewat Edge Function Supabase "ai-kelas"
+        //  (supabase/functions/ai-kelas). Kalau gagal, asisten memakai jawaban
+        //  bawaan dari data kelas.
         //  Yang dikirim: pertanyaan + ringkasan kelas (jadwal, agenda, saldo,
         //  iuran, nama depan penanya). Nomor WA & data anggota lain TIDAK dikirim.
         // =================================================================
-        const AI_API_URL = 'https://api-faa.my.id/faa/claude-ai?text=';
-        const AI_TIMEOUT_MS = 30000;
         const chatHistory = [];
 
         function aiContext() {
@@ -3145,74 +3158,38 @@
             const belum = currentUserData ? weekStatus(monthKey(new Date())).filter(st => st === 'unpaid').length : 0;
             const materi = materiCache.slice(0, 5).map(m => m.judul).join('; ') || 'belum ada';
             const nama = currentUserData ? String(currentUserData.name || '').split(' ')[0] : 'teman';
+            const authors = authorList().filter(Boolean).map(a => a.nama).filter(n => !/^\+?\d/.test(n));
+            const pengurus = allUsersCache.filter(u => u.jabatan && !['Anggota', 'Author'].includes(u.jabatan))
+                .map(u => `${u.jabatan}: ${u.name}`).join('; ') || 'belum diisi';
+            const aiNama = CFG.aiNama || 'Asisten Kelas';
             return [
-                `Kamu "Asisten Kelas" untuk kelas ${kelasNama()} di ${CFG.kampus || 'kampus'}. Jawab dalam bahasa Indonesia yang santai, singkat (maks 5 kalimat), dan jujur. Kalau data di bawah tidak cukup, bilang tidak tahu dan sarankan tanya pengurus. Jangan mengarang jadwal, tugas, atau angka kas.`,
-                `Hari ini: ${hari}, ${todayISO()}. Penanya: ${nama}.`,
-                `Jadwal hari ini: ${jadwalHari}.`,
-                `Jadwal seminggu: ${seminggu}.`,
-                `Tugas/agenda mendatang: ${agenda}.`,
-                `Saldo kas kelas: ${formatRp(cachedTotalKas)}. Iuran ${iuranText()} per minggu. Penanya belum bayar ${belum} minggu bulan ini. Cara bayar: menu Bayar Kas, pilih minggu, transfer/tunai, unggah bukti.`,
-                `Materi terbaru: ${materi}.`
+                'IDENTITAS (wajib diikuti):',
+                `- Namamu "${aiNama}", asisten digital resmi kelas ${kelasNama()} di ${CFG.kampus || 'kampus'}. Kamu bagian dari Portal Kelas ini${authors.length ? ', yang dibuat dan dikelola oleh ' + authors.join(' & ') : ''}.`,
+                '- Kalau ditanya "kamu siapa" atau sejenisnya, perkenalkan diri sebagai asisten kelas ini dan sebutkan yang bisa kamu bantu: jadwal kuliah, tugas & agenda, kas kelas dan cara bayar, materi, serta menjelaskan pelajaran kuliah.',
+                '- Jangan pernah menyebut Gemini, Google, Bard, OpenAI, ChatGPT, "model bahasa besar", atau perusahaan AI mana pun, dan jangan mengaku dibuat oleh perusahaan tertentu. Kalau ditanya memakai AI atau teknologi apa, jawab singkat bahwa kamu asisten kelas yang ditenagai layanan AI pilihan pembuat portal, lalu tawarkan bantuan seputar kelas.',
+                `- Gaya bicara: santai dan akrab seperti teman sekelas, pakai "aku" dan "kamu", sesekali sapa ${nama}. Jawaban singkat dan jelas, paling banyak sekitar 6 kalimat kecuali diminta lebih panjang.`,
+                '- Untuk data kelas, pakai hanya DATA KELAS di bawah. Kalau datanya tidak ada, bilang belum tahu dan sarankan tanya pengurus. Jangan mengarang jadwal, tugas, nama, atau angka kas.',
+                '',
+                'DATA KELAS:',
+                `- Hari ini: ${hari}, ${todayISO()}. Yang bertanya: ${nama}.`,
+                `- Kelas: ${kelasNama()}, ${CFG.kampus || '-'}. Anggota terdaftar: ${allUsersCache.length || '-'} orang.`,
+                `- Pengurus: ${pengurus}.`,
+                `- Jadwal hari ini: ${jadwalHari}.`,
+                `- Jadwal seminggu: ${seminggu}.`,
+                `- Tugas/agenda mendatang: ${agenda}.`,
+                `- Saldo kas kelas: ${formatRp(cachedTotalKas)}. Iuran ${iuranText()} per minggu. ${nama} belum bayar ${belum} minggu bulan ini. Cara bayar: menu Bayar Kas, pilih minggu, transfer/tunai, unggah bukti. Kendala kas bisa dilaporkan lewat tombol "Laporkan kendala kas" di halaman itu.`,
+                `- Materi terbaru: ${materi}.`
             ].join('\n');
         }
 
         function aiPrompt(question) {
             const riwayat = chatHistory.slice(-4).map(m => `${m.role === 'user' ? 'Mahasiswa' : 'Asisten'}: ${m.text.slice(0, 300)}`).join('\n');
-            let p = `${aiContext()}\n${riwayat ? '\nPercakapan sebelumnya:\n' + riwayat + '\n' : ''}\nPertanyaan: ${question}`;
-            // batas panjang URL: potong konteks dulu, pertanyaan tetap utuh
-            if (p.length > 3500) p = p.slice(0, 3500 - question.length - 20) + `\nPertanyaan: ${question}`;
-            return p;
-        }
-
-        // ambil teks jawaban dari berbagai bentuk respons JSON
-        function aiExtract(data) {
-            if (data == null) return '';
-            if (typeof data === 'string') return data;
-            if (Array.isArray(data)) return data.map(aiExtract).filter(Boolean).join('\n');
-            if (typeof data === 'object') {
-                for (const k of ['result', 'response', 'answer', 'reply', 'message', 'text', 'content', 'output', 'data', 'msg']) {
-                    if (k in data) {
-                        const t = aiExtract(data[k]);
-                        if (t && typeof t === 'string' && t.trim()) return t;
-                    }
-                }
-                if (data.choices && data.choices[0]) return aiExtract(data.choices[0].message || data.choices[0].text);
-            }
-            return '';
+            return `${riwayat ? 'Percakapan sebelumnya:\n' + riwayat + '\n\n' : ''}Pertanyaan: ${question}`;
         }
 
         async function askAiApi(question) {
-            try {
-                return await callAiApi(aiPrompt(question));
-            } catch (err) {
-                // sebagian server menolak teks panjang; coba sekali lagi dengan pertanyaan saja
-                console.warn('AI (dengan konteks kelas) gagal, coba pertanyaan saja:', err.message);
-                return await callAiApi(question);
-            }
-        }
-
-        async function callAiApi(prompt) {
-            const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), AI_TIMEOUT_MS);
-            try {
-                const res = await fetch(AI_API_URL + encodeURIComponent(prompt), { signal: ctrl.signal });
-                if (!res.ok) throw new Error('HTTP ' + res.status);
-                const raw = await res.text();
-                let text = '';
-                try {
-                    const json = JSON.parse(raw);
-                    if (json && (json.status === false || json.success === false) && !aiExtract(json.result || json.data)) throw new Error(json.message || 'API menolak permintaan');
-                    text = aiExtract(json);
-                } catch (e) {
-                    if (e.message && /API menolak/.test(e.message)) throw e;
-                    text = raw;
-                }
-                text = String(text || '').trim();
-                if (!text || /^<!doctype|^<html/i.test(text)) throw new Error('jawaban kosong');
-                return text.slice(0, 4000);
-            } finally {
-                clearTimeout(timer);
-            }
+            if (!api || !api.askAi) throw new Error('AI tidak tersedia');
+            return (await api.askAi(aiPrompt(question), aiContext().slice(0, 6000))).slice(0, 6000);
         }
 
         // jawaban bawaan (dipakai kalau API gagal)
@@ -3264,7 +3241,7 @@
             return el;
         }
 
-        let chatBusy = false;
+        let chatBusy = false, aiAlasan = '';
         async function handleSendChat(e) {
             e.preventDefault();
             const inputEl = document.getElementById('chat-input');
@@ -3281,12 +3258,13 @@
             try {
                 answer = await askAiApi(question);
             } catch (err) {
-                console.warn('AI API gagal:', err.message);
+                console.warn('AI gagal:', err.message);
                 fromApi = false;
+                aiAlasan = err.message;
                 answer = localReply(question);
             }
             typing.remove();
-            chatBubble('bot', formatAiText(answer), fromApi ? '' : '<span class="block mt-1.5 text-[10px] text-slate-400">AI sedang tidak bisa dihubungi, ini jawaban otomatis dari data kelas.</span>');
+            chatBubble('bot', formatAiText(answer), fromApi ? '' : `<span class="block mt-1.5 text-[10px] text-slate-400">AI sedang tidak bisa dihubungi, ini jawaban otomatis dari data kelas.${currentUserData && currentUserData.role === 'admin' && aiAlasan ? ' (Info pengurus: ' + escapeHtml(aiAlasan) + ')' : ''}</span>`);
             chatHistory.push({ role: 'user', text: question }, { role: 'bot', text: answer });
             if (chatHistory.length > 12) chatHistory.splice(0, chatHistory.length - 12);
             chatBusy = false;
@@ -3509,7 +3487,8 @@
             author1Nama: 'Raga Alif Muhammad',
             author1Wa: '',
             author2Nama: 'Muhamad Wildan Fathul Ulum',
-            author2Wa: '6281933606425'
+            author2Wa: '6281933606425',
+            aiNama: 'Asisten TI 2026'
         };
         let CFG = { ...DEFAULT_CFG };
         try { CFG = { ...DEFAULT_CFG, ...JSON.parse(localStorage.getItem('kelasCfg') || '{}') }; } catch (e) {}
@@ -3592,6 +3571,7 @@
                 author1Wa: normalizeWa(val('author1Wa')),
                 author2Nama: val('author2Nama').slice(0, 60),
                 author2Wa: normalizeWa(val('author2Wa')),
+                aiNama: val('aiNama').slice(0, 40),
                 updatedAt: new Date(),
                 updatedBy: currentUserData.name
             };
@@ -3610,6 +3590,7 @@
                 const d = doc.data();
                 const next = { ...DEFAULT_CFG };
                 Object.keys(DEFAULT_CFG).forEach(k => { if (d[k] !== undefined && (d[k] !== '' || k === 'logoUrl' || k === 'tagline' || k.startsWith('author'))) next[k] = d[k]; });
+            if (!d.aiNama) next.aiNama = `Asisten ${next.prodiSingkat || 'Kelas'} ${next.angkatan || ''}`.trim();
                 CFG = next;
                 try { localStorage.setItem('kelasCfg', JSON.stringify(CFG)); } catch (e) {}
             }
