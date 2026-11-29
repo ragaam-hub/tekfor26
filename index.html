@@ -82,6 +82,8 @@
         // =================================================================
         const SUPABASE_URL = 'https://lldbamignpyoddiwrehx.supabase.co';
         const SUPABASE_ANON_KEY = 'sb_publishable_gc5ytLkY2E0S-ilLR9dbGQ_GI8_Cjh1';
+        // nama (slug) Edge Function AI, lihat di URL fungsi: .../functions/v1/<nama>
+        const AI_FUNCTION_NAME = 'swift-service';
     </script>
     <script>
     // =====================================================================
@@ -386,11 +388,13 @@
             // AI Asisten Kelas lewat Edge Function "ai-kelas" (API key Gemini aman di server)
             async askAi(prompt, system) {
                 need();
-                const { data, error } = await sb.functions.invoke('ai-kelas', { body: { prompt, system } });
+                const { data, error } = await sb.functions.invoke(AI_FUNCTION_NAME, { body: { prompt, system } });
                 if (error) {
                     let msg = error.message || 'AI tidak bisa dihubungi';
                     try { const b = await error.context.json(); if (b && b.error) msg = b.error; } catch (e) {}
                     if (/not found|404/i.test(msg)) msg = 'Edge Function ai-kelas belum dipasang';
+                    if (/Failed to send|fetch/i.test(msg)) msg = 'Edge Function ai-kelas tidak bisa dihubungi. Cek: sudah di-deploy dengan nama ai-kelas, dan Verify JWT dimatikan.';
+                    if (/Invalid JWT|UNAUTHORIZED/i.test(msg)) msg = 'Ditolak Verify JWT. Matikan Verify JWT di Edge Functions → ai-kelas → Details.';
                     throw new Error(msg);
                 }
                 if (!data || !data.text) throw new Error((data && data.error) || 'Jawaban AI kosong');
