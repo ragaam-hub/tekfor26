@@ -388,7 +388,9 @@
             // AI Asisten Kelas lewat Edge Function "ai-kelas" (API key Gemini aman di server)
             async askAi(prompt, system) {
                 need();
-                const { data, error } = await sb.functions.invoke(AI_FUNCTION_NAME, { body: { prompt, system } });
+                const panggil = sb.functions.invoke(AI_FUNCTION_NAME, { body: { prompt, system } });
+                const habis = new Promise(r => setTimeout(() => r({ data: null, error: { message: 'AI terlalu lama menjawab, coba lagi sebentar lagi' } }), 35000));
+                const { data, error } = await Promise.race([panggil, habis]);
                 if (error) {
                     let msg = error.message || 'AI tidak bisa dihubungi';
                     try { const b = await error.context.json(); if (b && b.error) msg = b.error; } catch (e) {}
